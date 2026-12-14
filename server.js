@@ -7,7 +7,17 @@ const path = require("path");
 const app = express();
 app.use(express.json());
 app.use(morgan("dev"));
-app.use(cookieParser());
+if (!process.env.SESSION_SECRET) {
+  throw new Error("SESSION_SECRET must be set");
+}
+app.use(cookieParser(process.env.SESSION_SECRET));
+
+const SLACK_ID = /^[UW][A-Z0-9]+$/;
+
+function sessionUid(req) {
+  const uid = req.signedCookies.uid;
+  return typeof uid === "string" && SLACK_ID.test(uid) ? uid : null;
+}
 
 const port = process.env.PORT || 3000;
 const redirect_uri =
@@ -66,7 +76,7 @@ app.get("/favicon.svg", (req, res) => {
 });
 
 app.get("/auth", (req, res) => {
-  res.json({ auth: !!req.cookies.uid });
+  res.json({ auth: !!sessionUid(req) });
 });
 
 app.get("/auth/begin", (req, res) => {
@@ -92,6 +102,7 @@ app.get("/auth/slack", async (req, res) => {
   }).then((r) => r.json());
   if (result.ok && result.authed_user?.access_token) {
     res.cookie("uid", result.authed_user.id, {
+      signed: true,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       // sameSite: 'lax',
@@ -114,9 +125,9 @@ app.get("/auth/slack", async (req, res) => {
 });
 
 app.post("/scrap", async (req, res) => {
-  // sanity check
-  if (req.cookies.uid === undefined) {
-    res.status(500).json({ success: false, lost_id: true });
+  const uid = sessionUid(req);
+  if (!uid) {
+    res.status(401).json({ success: false, lost_id: true });
     return;
   }
   // ...
@@ -136,7 +147,7 @@ app.post("/scrap", async (req, res) => {
         records: [
           {
             fields: {
-              "Slack ID": req.cookies.uid,
+              "Slack ID": uid,
               Task: task,
               "Text Entry": text_entry,
             },
@@ -154,8 +165,13 @@ app.post("/scrap", async (req, res) => {
 });
 
 app.get("/scraps", async (req, res) => {
+  const uid = sessionUid(req);
+  if (!uid) {
+    res.status(401).json({ success: false });
+    return;
+  }
   const R = await fetch(
-    `https://api.airtable.com/v0/${process.env.AIRTABLE_BASE_ID}/Scraps?fields%5B%5D=Task&filterByFormula=%7BSlack+ID%7D%3D%22${req.cookies.uid}%22`,
+    `https://api.airtable.com/v0/${process.env.AIRTABLE_BASE_ID}/Scraps?fields%5B%5D=Task&filterByFormula=%7BSlack+ID%7D%3D%22${uid}%22`,
     {
       headers: {
         Authorization: `Bearer ${process.env.AIRTABLE_PAT}`,
