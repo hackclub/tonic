@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "bun server.js"
+    "start": "bun server.js",
+    "build": "rm -rf public && mkdir -p public && cp index.html index.css style.css attribution.js index.js favicon.svg public/ && cp -R assets public/assets && cp -R learn public/learn"
   },
   "repository": {
     "type": "git",
@@ -20,7 +21,7 @@
   "homepage": "https://github.com/hackclub/tonic#readme",
   "dependencies": {
     "cookie-parser": "^1.4.7",
-    "express": "^5.1.0",
-    "morgan": "^1.10.0"
+    "express": "^5.3.0",
+    "morgan": "^1.12.1"
   }
 }
