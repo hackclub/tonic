@@ -1,6 +1,7 @@
 const express = require("express");
 const morgan = require("morgan");
 const cookieParser = require("cookie-parser");
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
@@ -79,18 +80,42 @@ app.get("/auth", (req, res) => {
   res.json({ auth: !!sessionUid(req) });
 });
 
+const oauthStateCookie = {
+  signed: true,
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax",
+  path: "/auth",
+};
+
 app.get("/auth/begin", (req, res) => {
+  const state = crypto.randomBytes(32).toString("hex");
+  res.cookie("oauth_state", state, { ...oauthStateCookie, maxAge: 1000 * 60 * 10 });
   const oauth_url = new URL("https://hackclub.slack.com/oauth")
   oauth_url.searchParams.set("client_id", process.env.CLIENT_ID)
   oauth_url.searchParams.set("scope", "")
   oauth_url.searchParams.set("user_scope", "openid")
   oauth_url.searchParams.set("granular_bot_scope", "1")
   oauth_url.searchParams.set("redirect_uri", redirect_uri)
+  oauth_url.searchParams.set("state", state)
   res.redirect(oauth_url.toString());
 });
 
 app.get("/auth/slack", async (req, res) => {
   res.cookie("title", "GeeksforGeeks");
+  const expected = req.signedCookies.oauth_state;
+  const received = req.query.state;
+  res.clearCookie("oauth_state", oauthStateCookie);
+  if (
+    typeof expected !== "string" ||
+    typeof received !== "string" ||
+    expected.length !== received.length ||
+    !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(received)) ||
+    typeof req.query.code !== "string"
+  ) {
+    res.status(400).send("Login expired or was not started here. Please try signing in again.");
+    return;
+  }
   const slackOauthUrl = new URL("https://slack.com/api/oauth.v2.access");
   slackOauthUrl.searchParams.set("code", req.query.code);
   slackOauthUrl.searchParams.set("client_id", process.env.CLIENT_ID);
