@@ -1,6 +1,8 @@
 const express = require("express");
 const morgan = require("morgan");
 const cookieParser = require("cookie-parser");
+const fs = require("fs");
+const path = require("path");
 
 const app = express();
 app.use(express.json());
@@ -13,9 +15,37 @@ const redirect_uri =
     ? process.env.PRODUCTION_REDIRECT_URL + "/auth/slack"
     : `http://localhost:${port}/auth/slack`;
 
-// static files
-app.use("/assets", express.static("assets"));
-app.use("/learn", express.static("learn"));
+// express.static is ignored on Vercel
+function serveDir(root) {
+  return (req, res, next) => {
+    let rel = decodeURIComponent(req.path);
+    if (rel.includes("\0")) {
+      res.status(400).end();
+      return;
+    }
+    rel = rel.replace(/^\/+/, "");
+    const filePath = path.resolve(root, rel);
+    if (filePath !== root && !filePath.startsWith(root + path.sep)) {
+      res.status(400).end();
+      return;
+    }
+    let target = filePath;
+    try {
+      if (fs.statSync(target).isDirectory()) target = path.join(target, "index.html");
+      if (!fs.statSync(target).isFile()) {
+        next();
+        return;
+      }
+    } catch {
+      next();
+      return;
+    }
+    res.sendFile(target);
+  };
+}
+
+app.use("/assets", serveDir(path.join(__dirname, "assets")));
+app.use("/learn", serveDir(path.join(__dirname, "learn")));
 app.get("/", (req, res) => {
   res.sendFile(__dirname + "/index.html");
 });
